@@ -1,0 +1,49 @@
+name: Build iOS 16 jailbreak packages
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/ios16-packages.yml'
+      - 'scripts/build-ios16-packages.sh'
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: macos-15
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check out the matching native sources
+        uses: actions/checkout@v4
+        with:
+          repository: 551UK/ChatGPT-App-iOS16
+          ref: fdcad2b580c364d2bfaeeb01843833cc2f7a4ddf
+          path: upstream-src
+          persist-credentials: false
+      - name: Check out RootHide's converter
+        uses: actions/checkout@v4
+        with:
+          repository: roothide/RootHidePatcher
+          ref: 80c16e08da33fecd27c0ff35777f37afd171868b
+          path: patcher
+          persist-credentials: false
+      - name: Install packaging tools
+        run: |
+          brew list --versions ldid >/dev/null && brew unlink ldid || true
+          brew install ldid-procursus dpkg gnu-sed findutils coreutils
+      - name: Compile and package rootless
+        run: bash scripts/build-ios16-packages.sh rootless
+      - name: Save rootless package
+        uses: actions/upload-artifact@v4
+        with:
+          name: ChatGPT-1.32-rootless
+          path: out/rootless/
+          if-no-files-found: error
+      - name: Convert and check RootHide package
+        run: bash scripts/build-ios16-packages.sh roothide
+      - name: Save RootHide package
+        uses: actions/upload-artifact@v4
+        with:
+          name: ChatGPT-1.32-roothide
+          path: out/roothide/
+          if-no-files-found: error
