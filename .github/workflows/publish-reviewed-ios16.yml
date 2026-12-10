@@ -1,0 +1,90 @@
+name: Publish reviewed iOS 16 builds
+on:
+  workflow_dispatch:
+  push:
+    branches: [publish-reviewed-ios16]
+    paths: ['.github/workflows/publish-reviewed-ios16.yml']
+permissions:
+  actions: read
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - run: '48587668543'
+            sha: 0a1108eb48bde37cbc1d7b972fb6b73c81102e21
+            tag: v1.32-dopamine.2
+          - run: '48588689312'
+            sha: cdef7969cd6aac55244f8685da76f2f12d820f77
+            tag: v1.32-trollstore-test.1
+    env:
+      GH_REPO: ${{ github.repository }}
+      GH_TOKEN: ${{ github.token }}
+      RUN_ID: ${{ matrix.run }}
+      REV: ${{ matrix.sha }}
+      TAG: ${{ matrix.tag }}
+    steps:
+      - name: Wait for the reviewed build and verify files
+        shell: bash
+        run: |
+          set -eu
+          while true; do
+            info=$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID")
+            test "$(jq -r .head_sha <<<"$info")" = "$REV"
+            if [ "$(jq -r .status <<<"$info")" = completed ]; then
+              test "$(jq -r .conclusion <<<"$info")" = success
+              break
+            fi
+            sleep 45
+          done
+          gh run download "$RUN_ID" -D packages
+          mkdir assets
+          if [[ "$TAG" == *trollstore* ]]; then
+            dirs=(ChatGPT-Gecko-iOS16-experimental)
+            names=(ChatGPT-Gecko-iOS16-unsigned-experimental.ipa)
+          else
+            dirs=(ChatGPT-1.32-rootless ChatGPT-1.32-roothide)
+            names=(com.551uk.chatgptgecko_0.19.0-132+fix1_iphoneos-arm64.deb com.551uk.chatgptgecko_0.19.0-132+fix1_iphoneos-arm64e.deb)
+          fi
+          for i in "${!names[@]}"; do
+            cd "packages/${dirs[$i]}"
+            sha256sum -c SHA256SUMS
+            test "$(sha256sum "${names[$i]}")" = "$(cat SHA256SUMS)"
+            cp "${names[$i]}" ../../assets/
+            cd ../..
+          done
+      - name: Publish and verify release
+        shell: bash
+        run: |
+          set -eu
+          mkdir -p notes
+          if [[ "$TAG" == *trollstore* ]]; then
+            flags=(--prerelease --latest=false)
+            title="ChatGPT 1.32 – experimental IPA"
+            echo '供 TrollStore 尝试的实验性 IPA，基于标准 Reynard 内核，不包含 TrollStore JIT 助手。iOS 16.3.1 上的启动和登录尚未验证。与 DEB 共用应用标识，请选择一种安装方式。' > notes/body
+          else
+            flags=(--latest)
+            title="ChatGPT 1.32 +fix1 – Dopamine rootless / RootHide"
+            echo 'Dopamine RootHide 选 iphoneos-arm64e.deb，普通 Dopamine rootless 选 iphoneos-arm64.deb。修正启动页域名判断，移除启动时强制允许网站麦克风和记录完整外链的行为。iOS 16.3.1 上的启动和登录尚未实测。' > notes/body
+          fi
+          echo >> notes/body
+          echo "[构建和校验记录](https://github.com/$GH_REPO/actions/runs/$RUN_ID)" >> notes/body
+          ( cd assets && sha256sum * ) > notes/SHA256SUMS
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --target "$REV" --draft --title "$title" --notes-file notes/body "${flags[@]}"
+          fi
+          id=$(gh release view "$TAG" --json databaseId --jq .databaseId)
+          for f in assets/* notes/SHA256SUMS; do
+            name=$(basename "$f")
+            expected="sha256:$(sha256sum "$f" | cut -d' ' -f1)"
+            actual=$(gh api "repos/$GH_REPO/releases/$id/assets" | jq -r --arg n "$name" '.[]|select(.name==$n)|.digest')
+            if [[ -z "$actual" ]]; then
+              gh release upload "$TAG" "$f"
+            fi
+            gh api "repos/$GH_REPO/releases/$id/assets" | jq -e --arg n "$name" --arg d "$expected" 'any(.[]; .name==$n and .digest==$d and .state=="uploaded")'
+          done
+          gh release edit "$TAG" --draft=false "${flags[@]}"
