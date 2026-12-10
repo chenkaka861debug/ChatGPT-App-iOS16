@@ -1,0 +1,32 @@
+name: Build experimental ChatGPT Gecko IPA
+on:
+  push:
+    paths:
+      - '.github/workflows/ios16-experimental-ipa.yml'
+      - 'scripts/build-ios16-experimental-ipa.sh'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: macos-15-intel
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install packaging tools
+        run: |
+          brew list --versions ldid >/dev/null && brew unlink ldid || true
+          brew install ldid-procursus
+          python3 -m pip install lief==0.17.6 Pillow==12.2.0
+      - name: Compile and package experimental IPA
+        run: bash scripts/build-ios16-experimental-ipa.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ChatGPT-Gecko-iOS16-experimental
+          path: out/experimental-ipa/
+          if-no-files-found: error
