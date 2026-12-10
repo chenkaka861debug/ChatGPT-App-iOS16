@@ -4,6 +4,7 @@ on:
     paths:
       - '.github/workflows/ios16-experimental-ipa.yml'
       - 'scripts/build-ios16-experimental-ipa.sh'
+      - 'web/chatgpt-app-shell.js'
   workflow_dispatch:
 permissions:
   contents: read
