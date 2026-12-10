@@ -15,11 +15,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - run: '48591682342'
-            sha: 94cd894e5641b30540623dbf48e3d15b56064e81
+          - run: '48592890588'
+            sha: 6d8d722ba1e99745eadae67ef3ca9f73bb5ba714
             tag: v1.32-dopamine.2
-          - run: '48592253949'
-            sha: 6b2a41b026f4f387883361b4706a4ce3725776d1
+          - run: '48592599461'
+            sha: 7a37e88897625a3b91c7b5696719db03bdc50796
             tag: v1.32-trollstore-test.1
     env:
       GH_REPO: ${{ github.repository }}
