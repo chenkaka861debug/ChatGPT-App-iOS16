@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/ios16-packages.yml'
       - 'scripts/build-ios16-packages.sh'
+      - 'src/**'
 permissions:
   contents: read
 jobs:

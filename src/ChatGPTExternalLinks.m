@@ -150,8 +150,6 @@ static void CGExternalLinksOpenURL(UIApplication *application,
         [rewritten removeObjectForKey:UIApplicationOpenURLOptionUniversalLinksOnly];
         effectiveOptions = [rewritten copy];
 
-        NSLog(@"[ChatGPTGecko] Handing external URL to default browser: %@",
-              url.absoluteString);
     }
 
     if (CGOriginalUIApplicationOpenURL) {

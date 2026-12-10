@@ -6,7 +6,6 @@
 #import <dispatch/dispatch.h>
 #import <sqlite3.h>
 #import <objc/message.h>
-#import <AVFoundation/AVFoundation.h>
 #import <QuartzCore/QuartzCore.h>
 
 static NSString *const CGBundleID = @"com.551uk.chatgptios16";
@@ -27,80 +26,6 @@ static const void *CGStartupOverlayKey = &CGStartupOverlayKey;
 
 static BOOL CGIsOurApp(void) {
     return [[[NSBundle mainBundle] bundleIdentifier] isEqualToString:CGBundleID];
-}
-
-
-static void CGPreallowChatGPTMicrophoneSite(void) {
-    NSArray<NSString *> *dirs = NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, YES);
-    if (!dirs.count) return;
-    NSString *dir = [dirs[0] stringByAppendingPathComponent:@"AppData/SitePermissions"];
-    NSError *error = nil;
-    if (![[NSFileManager defaultManager] createDirectoryAtPath:dir
-                                  withIntermediateDirectories:YES
-                                                   attributes:nil error:&error]) {
-        NSLog(@"[ChatGPTGecko] Site permission directory failed: %@", error);
-        return;
-    }
-    NSString *path = [dir stringByAppendingPathComponent:@"SitePermissions"];
-    sqlite3 *db = NULL;
-    if (sqlite3_open_v2(path.UTF8String, &db,
-                        SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX, NULL) != SQLITE_OK) {
-        if (db) sqlite3_close(db);
-        return;
-    }
-    sqlite3_busy_timeout(db, 2500);
-    const char *schema =
-      "CREATE TABLE IF NOT EXISTS site_permissions ("
-      "host TEXT NOT NULL, permission_key TEXT NOT NULL, action TEXT NOT NULL, "
-      "updated_at REAL NOT NULL, PRIMARY KEY(host, permission_key));"
-      "CREATE INDEX IF NOT EXISTS idx_site_permissions_permission_key "
-      "ON site_permissions(permission_key);"
-      "CREATE INDEX IF NOT EXISTS idx_site_permissions_updated_at "
-      "ON site_permissions(updated_at);";
-    sqlite3_exec(db, schema, NULL, NULL, NULL);
-    sqlite3_stmt *stmt = NULL;
-    const char *upsert =
-      "INSERT INTO site_permissions(host,permission_key,action,updated_at) "
-      "VALUES('chatgpt.com','microphone','allowed',?) "
-      "ON CONFLICT(host,permission_key) DO UPDATE SET action='allowed', updated_at=excluded.updated_at";
-    if (sqlite3_prepare_v2(db, upsert, -1, &stmt, NULL) == SQLITE_OK) {
-        sqlite3_bind_double(stmt, 1, NSDate.date.timeIntervalSince1970);
-        sqlite3_step(stmt);
-    }
-    sqlite3_finalize(stmt);
-    sqlite3_close(db);
-    NSLog(@"[ChatGPTGecko] chatgpt.com microphone site permission=allowed");
-}
-
-static void CGRequestIOSMicrophoneIfNeeded(void) {
-    AVAuthorizationStatus status =
-      [AVCaptureDevice authorizationStatusForMediaType:AVMediaTypeAudio];
-    if (status != AVAuthorizationStatusNotDetermined) {
-        NSLog(@"[ChatGPTGecko] iOS microphone state=%ld", (long)status);
-        return;
-    }
-    [AVCaptureDevice requestAccessForMediaType:AVMediaTypeAudio
-                            completionHandler:^(BOOL granted) {
-        NSLog(@"[ChatGPTGecko] iOS microphone prompt result=%d", granted);
-    }];
-}
-
-static void CGArmIOSMicrophonePrompt(void) {
-    dispatch_async(dispatch_get_main_queue(), ^{
-        [[NSNotificationCenter defaultCenter]
-          addObserverForName:UIApplicationDidBecomeActiveNotification
-                      object:nil
-                       queue:NSOperationQueue.mainQueue
-                  usingBlock:^(__unused NSNotification *note) {
-            CGRequestIOSMicrophoneIfNeeded();
-        }];
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.2 * NSEC_PER_SEC)),
-                       dispatch_get_main_queue(), ^{
-            if (UIApplication.sharedApplication.applicationState == UIApplicationStateActive) {
-                CGRequestIOSMicrophoneIfNeeded();
-            }
-        });
-    });
 }
 
 
@@ -288,10 +213,12 @@ static BOOL CGStartupPageReady(void) {
         const char *urlValue = (const char *)sqlite3_column_text(stmt, 1);
         NSString *title = titleValue ? [NSString stringWithUTF8String:titleValue] : @"";
         NSString *url = urlValue ? [NSString stringWithUTF8String:urlValue] : @"";
-        NSString *lowerURL = url.lowercaseString;
-        BOOL isChatGPT = [lowerURL hasPrefix:@"https://chatgpt.com"] ||
-                         [lowerURL hasPrefix:@"https://www.chatgpt.com"] ||
-                         [lowerURL hasPrefix:@"https://chat.openai.com"];
+        NSURL *page = [NSURL URLWithString:url];
+        NSString *host = page.host.lowercaseString;
+        BOOL isChatGPT = [page.scheme.lowercaseString isEqualToString:@"https"] &&
+                         ([host isEqualToString:@"chatgpt.com"] ||
+                          [host isEqualToString:@"www.chatgpt.com"] ||
+                          [host isEqualToString:@"chat.openai.com"]);
         ready = isChatGPT && title.length > 0 && ![title isEqualToString:CGStartupTitleMarker];
     }
     sqlite3_finalize(stmt);
@@ -915,10 +842,6 @@ static void CGConfigurePreferences(void) {
     // Refresh is now a right-edge gesture, not Reynard's top-of-page pull.
     // This only changes the rebranded ChatGPT app's own preference domain.
     [prefs setBool:NO forKey:@"default.AppearanceSettings.pullToRefreshEnabled"];
-    // Other sites remain prompt-based; chatgpt.com itself is explicitly
-    // pre-allowed in Reynard's SitePermissionStore database.
-    [prefs setObject:@"ask_to_allow" forKey:@"default.SitePermissionSettings.defaultMicrophonePermission"];
-    [prefs setObject:@"ask_to_allow" forKey:@"default.SitePermissionSettings.defaultCameraPermission"];
     [prefs synchronize];
 }
 
@@ -948,10 +871,8 @@ static void CGStart(void) {
         extern void CGRunPendingDataMaintenance(void);
         CGRunPendingDataMaintenance();
         CGConfigurePreferences();
-        CGPreallowChatGPTMicrophoneSite();
         CGEnsureStartupTab();
         CGInstallHooks();
-        CGArmIOSMicrophonePrompt();
         dispatch_async(dispatch_get_main_queue(), ^{ CGInstallChromeSuppression(); });
     }
 }

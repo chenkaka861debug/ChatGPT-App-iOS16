@@ -1,7 +1,8 @@
 #!/bin/bash
 set -euo pipefail
 root=$(pwd -P)
-name=com.551uk.chatgptgecko_0.19.0-132
+upstream_name=com.551uk.chatgptgecko_0.19.0-132
+name="${upstream_name}+fix1"
 rootless="$root/out/rootless/${name}_iphoneos-arm64.deb"
 roothide="$root/out/roothide/${name}_iphoneos-arm64e.deb"
 work="${RUNNER_TEMP:?}/chatgpt-package"
@@ -19,10 +20,11 @@ case "${1:?choose rootless or roothide}" in
 rootless)
     src="$root/upstream-src"
     release="https://github.com/551UK/ChatGPT-App-iOS16/releases/download/chatgpt-v132"
-    curl --fail --location --retry 3 "$release/${name}_iphoneos-arm64.deb" -o "$work/base.deb"
+    curl --fail --location --retry 3 "$release/${upstream_name}_iphoneos-arm64.deb" -o "$work/base.deb"
     (cd "$work" && echo 'a4f7cba1a1d9f95dd18b831c3cb86f34af2a145e9a8d6703e2c2adfd44081085  base.deb' | shasum -a 256 -c -)
     tree="$work/rootless"
     dpkg-deb -R "$work/base.deb" "$tree"
+    gsed -i 's/^Version: 0[.]19[.]0-132$/Version: 0.19.0-132+fix1/' "$tree/DEBIAN/control"
     app="$tree/var/jb/Applications/ChatGPT.app"
     shell="$app/Frameworks/ChatGPTShell.dylib"
     test -s "$shell"
@@ -31,7 +33,7 @@ rootless)
       -arch arm64 -miphoneos-version-min=16.0 -fobjc-arc -fblocks -O2 -dynamiclib \
       -install_name "$old_id" -framework Foundation -framework UIKit -framework CoreGraphics \
       -framework QuartzCore -framework AVFoundation -framework MediaPlayer -lsqlite3 \
-      "$src"/src/*.m -o "$work/ChatGPTShell.dylib"
+      "$root"/src/*.m -o "$work/ChatGPTShell.dylib"
     ldid -S "$work/ChatGPTShell.dylib"
     install -m 755 "$work/ChatGPTShell.dylib" "$shell"
     cmp "$src/web/chatgpt-app-shell.js" "$(find "$app" -path '*/extensions/readerview/chatgpt-app-shell.js' -print -quit)"
@@ -39,6 +41,7 @@ rootless)
     refresh_md5sums "$tree"
     dpkg-deb --root-owner-group -Zxz -b "$tree" "$rootless"
     test "$(dpkg-deb -f "$rootless" Architecture)" = iphoneos-arm64
+    test "$(dpkg-deb -f "$rootless" Version)" = 0.19.0-132+fix1
     (cd "$(dirname "$rootless")" && shasum -a 256 *.deb > SHA256SUMS)
     ;;
 roothide)
