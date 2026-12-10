@@ -15,11 +15,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - run: '48587668543'
-            sha: 0a1108eb48bde37cbc1d7b972fb6b73c81102e21
+          - run: '48591682342'
+            sha: 94cd894e5641b30540623dbf48e3d15b56064e81
             tag: v1.32-dopamine.2
-          - run: '48588689312'
-            sha: cdef7969cd6aac55244f8685da76f2f12d820f77
+          - run: '48591649629'
+            sha: e33b16404955444330606aa15c8e9bc960a5ee91
             tag: v1.32-trollstore-test.1
     env:
       GH_REPO: ${{ github.repository }}
@@ -77,7 +77,8 @@ jobs:
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             gh release create "$TAG" --target "$REV" --draft --title "$title" --notes-file notes/body "${flags[@]}"
           fi
-          id=$(gh release view "$TAG" --json databaseId --jq .databaseId)
+          id=$(gh api "repos/$GH_REPO/releases" --paginate | jq -r --arg tag "$TAG" '.[] | select(.tag_name==$tag) | .id')
+          test -n "$id"
           for f in assets/* notes/SHA256SUMS; do
             name=$(basename "$f")
             expected="sha256:$(sha256sum "$f" | cut -d' ' -f1)"
