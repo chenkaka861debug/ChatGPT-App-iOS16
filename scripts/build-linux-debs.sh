@@ -4,6 +4,7 @@ set -euo pipefail
 sdk=$1
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
+trap 'echo "Package check failed at line $LINENO: $BASH_COMMAND" >&2' ERR
 name=com.551uk.chatgptgecko_0.19.0-132
 relative_shell=Applications/ChatGPT.app/Frameworks/ChatGPTShell.dylib
 
@@ -36,7 +37,9 @@ for scheme in rootless roothide; do
   llvm-objdump-18 --macho --dylibs-used "$tree/$shell_path" | tail -n +2 | awk '{print $1}' | sort > "$work/original-deps"
   llvm-objdump-18 --macho --dylibs-used "$work/ChatGPTShell.dylib" | tail -n +2 | awk '{print $1}' | sort > "$work/rebuilt-deps"
   diff -u "$work/original-deps" "$work/rebuilt-deps"
-  test "$(llvm-lipo-18 -archs "$work/ChatGPTShell.dylib")" = arm64
+  read -r architecture_name extra < <(llvm-lipo-18 -archs "$work/ChatGPTShell.dylib")
+  test "$architecture_name" = arm64
+  test -z "$extra"
   test "$("${LDID:-ldid}" -e "$tree/$shell_path")" = "$("${LDID:-ldid}" -e "$work/ChatGPTShell.dylib")"
 
   cp "$work/ChatGPTShell.dylib" "$tree/$shell_path"
