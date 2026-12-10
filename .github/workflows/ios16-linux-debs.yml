@@ -1,0 +1,59 @@
+name: Build reviewed iOS DEBs on Linux
+on:
+  push:
+    branches: [ios16-linux-debs]
+    paths:
+      - '.github/workflows/ios16-linux-debs.yml'
+      - 'scripts/build-linux-*.sh'
+      - 'src/**'
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: theos/sdks
+          ref: 0222fd5413cf4b9af096f37b4621afa2688572f7
+          path: sdks
+          sparse-checkout: iPhoneOS16.5.sdk
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: ProcursusTeam/ldid
+          ref: aaf8f23d7975ecdb8e77e3a8f22253e0a2352cef
+          path: ldid-src
+          persist-credentials: false
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang-18 lld-18 llvm-18 libplist-dev libssl-dev
+          make -C ldid-src -j2
+      - name: Fetch verified base DEBs from the completed macOS run
+        run: |
+          gh run download 48583795049 --name ChatGPT-1.32-rootless --dir baselines/rootless
+          gh run download 48583795049 --name ChatGPT-1.32-roothide --dir baselines/roothide
+      - name: Cross-compile the reviewed shell and package both DEBs
+        env:
+          LDID: ${{ github.workspace }}/ldid-src/ldid
+        run: bash scripts/build-linux-debs.sh "$PWD/sdks/iPhoneOS16.5.sdk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ChatGPT-1.32-rootless
+          path: out/rootless/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ChatGPT-1.32-roothide
+          path: out/roothide/
+          if-no-files-found: error
