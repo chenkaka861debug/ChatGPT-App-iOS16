@@ -18,8 +18,8 @@ jobs:
           - run: '48591682342'
             sha: 94cd894e5641b30540623dbf48e3d15b56064e81
             tag: v1.32-dopamine.2
-          - run: '48591649629'
-            sha: e33b16404955444330606aa15c8e9bc960a5ee91
+          - run: '48592253949'
+            sha: 6b2a41b026f4f387883361b4706a4ce3725776d1
             tag: v1.32-trollstore-test.1
     env:
       GH_REPO: ${{ github.repository }}
