@@ -63,29 +63,31 @@ jobs:
           set -eu
           mkdir -p notes
           if [[ "$TAG" == *trollstore* ]]; then
-            flags=(--prerelease --latest=false)
             title="ChatGPT 1.32 – experimental IPA"
             echo '供 TrollStore 尝试的实验性 IPA，基于标准 Reynard 内核，不包含 TrollStore JIT 助手。iOS 16.3.1 上的启动和登录尚未验证。与 DEB 共用应用标识，请选择一种安装方式。' > notes/body
           else
-            flags=(--latest)
             title="ChatGPT 1.32 +fix1 – Dopamine rootless / RootHide"
             echo 'Dopamine RootHide 选 iphoneos-arm64e.deb，普通 Dopamine rootless 选 iphoneos-arm64.deb。修正启动页域名判断，移除启动时强制允许网站麦克风和记录完整外链的行为。iOS 16.3.1 上的启动和登录尚未实测。' > notes/body
           fi
           echo >> notes/body
           echo "[构建和校验记录](https://github.com/$GH_REPO/actions/runs/$RUN_ID)" >> notes/body
           ( cd assets && sha256sum * ) > notes/SHA256SUMS
-          if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" --target "$REV" --draft --title "$title" --notes-file notes/body "${flags[@]}"
+          # A just-created draft can briefly be absent from the release list.
+          id=$(gh api "repos/$GH_REPO/releases?per_page=100" | jq -r --arg tag "$TAG" '.[] | select(.tag_name==$tag) | .id')
+          if [[ -z "$id" ]]; then
+            id=$(gh api --method POST "repos/$GH_REPO/releases" -f "tag_name=$TAG" -f "target_commitish=$REV" -f "name=$title" -F 'body=@notes/body' -F draft=true --jq .id)
           fi
-          id=$(gh api "repos/$GH_REPO/releases" --paginate | jq -r --arg tag "$TAG" '.[] | select(.tag_name==$tag) | .id')
-          test -n "$id"
+          gh api "repos/$GH_REPO/releases/$id" | jq -e --arg tag "$TAG" --arg sha "$REV" '.tag_name==$tag and .target_commitish==$sha'
           for f in assets/* notes/SHA256SUMS; do
             name=$(basename "$f")
             expected="sha256:$(sha256sum "$f" | cut -d' ' -f1)"
             actual=$(gh api "repos/$GH_REPO/releases/$id/assets" | jq -r --arg n "$name" '.[]|select(.name==$n)|.digest')
             if [[ -z "$actual" ]]; then
-              gh release upload "$TAG" "$f"
+              encoded=$(jq -nr --arg n "$name" '$n|@uri')
+              curl --fail-with-body -sS -H "Authorization: Bearer $GH_TOKEN" -H 'Content-Type: application/octet-stream' --data-binary "@$f" "https://uploads.github.com/repos/$GH_REPO/releases/$id/assets?name=$encoded" | jq -e --arg d "$expected" '.digest==$d and .state=="uploaded"'
+            else
+              test "$actual" = "$expected"
             fi
-            gh api "repos/$GH_REPO/releases/$id/assets" | jq -e --arg n "$name" --arg d "$expected" 'any(.[]; .name==$n and .digest==$d and .state=="uploaded")'
           done
-          gh release edit "$TAG" --draft=false "${flags[@]}"
+          if [[ "$TAG" == *trollstore* ]]; then pre=true; latest=false; else pre=false; latest=true; fi
+          gh api --method PATCH "repos/$GH_REPO/releases/$id" -F draft=false -F "prerelease=$pre" -f "make_latest=$latest" --jq .html_url
