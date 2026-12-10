@@ -1,17 +1,20 @@
 name: Build experimental ChatGPT Gecko IPA
 on:
   push:
+    branches: [ios16-experimental-ipa]
     paths:
       - '.github/workflows/ios16-experimental-ipa.yml'
       - 'scripts/build-ios16-experimental-ipa.sh'
+      - 'scripts/build-linux-shell.sh'
+      - 'src/**'
       - 'web/chatgpt-app-shell.js'
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   package:
-    runs-on: macos-26
-    timeout-minutes: 20
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with:
@@ -19,13 +22,34 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - uses: actions/checkout@v4
+        with:
+          repository: ProcursusTeam/ldid
+          ref: aaf8f23d7975ecdb8e77e3a8f22253e0a2352cef
+          path: ldid-src
+          persist-credentials: false
       - name: Install packaging tools
         run: |
-          brew list --versions ldid >/dev/null && brew unlink ldid || true
-          brew install ldid-procursus
+          sudo apt-get update
+          sudo apt-get install -y clang-18 lld-18 libplist-dev libssl-dev
+          make -C ldid-src -j2
+          printf '%s\n' "$GITHUB_WORKSPACE/ldid-src" >> "$GITHUB_PATH"
           python3 -m pip install lief==0.17.6 Pillow==12.2.0
-      - name: Compile and package experimental IPA
-        run: bash scripts/build-ios16-experimental-ipa.sh
+      - name: Check out the iOS SDK
+        uses: actions/checkout@v4
+        with:
+          repository: theos/sdks
+          ref: 0222fd5413cf4b9af096f37b4621afa2688572f7
+          path: sdks
+          persist-credentials: false
+          sparse-checkout: iPhoneOS16.5.sdk
+      - name: Compile the arm64 app shell
+        run: |
+          CLANG=clang-18 bash scripts/build-linux-shell.sh \
+            "$GITHUB_WORKSPACE/sdks/iPhoneOS16.5.sdk" "$RUNNER_TEMP/ChatGPTShell.dylib" \
+            '@rpath/ChatGPTShell.dylib'
+      - name: Package experimental IPA
+        run: bash scripts/build-ios16-experimental-ipa.sh "$RUNNER_TEMP/ChatGPTShell.dylib"
       - uses: actions/upload-artifact@v4
         with:
           name: ChatGPT-Gecko-iOS16-experimental
